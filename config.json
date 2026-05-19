@@ -1,0 +1,63 @@
+﻿{
+  "paths": {
+    "gcode_path": "samples/cube66.gcode",
+    "background_image_path": "samples/background_empty_side.jpg",
+    "log_file": "logs/monitor.log",
+    "diagnostics_dir": "output/diagnostics",
+    "overlays_dir": "output/overlays",
+    "metrics_dir": "output/metrics"
+  },
+  "camera": {
+    "camera_id": 0,
+    "capture_width": 1920,
+    "capture_height": 1080,
+    "camera_matrix": [[1420.0, 0.0, 958.0], [0.0, 1417.0, 541.0], [0.0, 0.0, 1.0]],
+    "dist_coeffs": [-0.192, 0.048, 0.0004, -0.0007, -0.012],
+    "rms_reprojection_error": 0.21
+  },
+  "geometry": {
+    "homography_image_to_xz": [[0.51, -0.01, -205.0], [0.0, 0.47, -120.0], [0.00003, -0.0002, 1.0]],
+    "scale_px_per_mm_x": 4.2,
+    "scale_px_per_mm_z": 4.0,
+    "xz_canvas_size_px": [1000, 800],
+    "x_origin_mm": 0.0,
+    "z_origin_mm": 0.0
+  },
+  "print": {
+    "nozzle_diameter_mm": 0.4,
+    "line_width_factor": 1.2,
+    "layer_height_mm": 0.2
+  },
+  "vision": {
+    "adaptive_block_size": 31,
+    "adaptive_c": 4,
+    "morph_kernel": 5,
+    "canny_low": 40,
+    "canny_high": 120,
+    "min_contour_area_px": 500
+  },
+  "runtime": {
+    "deviation_threshold_mm": 0.35,
+    "log_level": "INFO",
+    "monitor_every_n_layers": 1
+  },
+  "integration": {
+    "pause": {
+      "mode": "file",
+      "octoprint_url": "http://127.0.0.1:5000",
+      "octoprint_api_key": "REPLACE_WITH_REAL_KEY",
+      "moonraker_url": "http://127.0.0.1:7125",
+      "klipper_pause_gcode": "PAUSE",
+      "pause_file_path": "output/pause_command.gcode",
+      "pause_gcode": "M0"
+    }
+  },
+  "calibration": {
+    "chessboard_images_dir": "samples/chessboard",
+    "chessboard_size_inner_corners": [9, 6],
+    "chessboard_square_size_mm": 20.0,
+    "homography_reference_image": "samples/homography_markers_side.jpg",
+    "homography_image_points_px": [[300.0, 970.0], [1600.0, 970.0], [1600.0, 200.0], [300.0, 200.0]],
+    "homography_world_points_mm": [[0.0, 0.0], [220.0, 0.0], [220.0, 180.0], [0.0, 180.0]]
+  }
+}

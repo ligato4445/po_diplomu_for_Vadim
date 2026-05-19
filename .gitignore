@@ -1,0 +1,22 @@
+# Виртуальная среда
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Логи и временные файлы
+*.log
+tmp/
+temp/
+
+# Конфиги с секретами (если есть)
+*.env
+secrets.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
