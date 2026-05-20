@@ -1,0 +1,21 @@
+{
+  "camera_calibration": {
+    "roll_correction_angle_deg": -0.0,
+    "detected_horizontal_tilt_deg": 0.0,
+    "method": "HoughLinesP_horizontal_dominant",
+    "note": "Применяй этот угол через cv2.getRotationMatrix2D() к каждому кадру перед обработкой",
+    "status": "auto_detected"
+  },
+
+  "head_reference": {
+  "real_width_mm": 60.0,
+  "real_height_mm": 104.0,
+  "arch_width_mm": 28.0,
+  "color_mask": {
+    "lower": [180, 180, 180],
+    "upper": [255, 255, 255]
+  },
+  "note": "Замерено вручную 20.05.2026. Используется для auto-scale и perspective correction."
+}
+}
+

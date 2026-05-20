@@ -126,3 +126,42 @@ def overlay_profiles(base_bgr: np.ndarray, expected_profile: np.ndarray, real_pr
     if real_profile.size:
         cv2.polylines(vis, [real_profile], isClosed=False, color=(0, 0, 255), thickness=2)
     return vis
+
+
+def compute_camera_params_from_head(frame, config):
+    """Возвращает масштаб, угол наклона и координату сопла в пикселях."""
+    h_cfg = config['head_reference']
+
+    # 1. Сегментация белой/серой головки
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    _, mask = cv2.threshold(gray, h_cfg['color_mask']['lower'][0], 255, cv2.THRESH_BINARY)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        raise ValueError("Головка не найдена в кадре")
+
+    # Берём самый большой контур (головку)
+    cnt = max(contours, key=cv2.contourArea)
+    x, y, w_px, h_px = cv2.boundingRect(cnt)
+
+    # 2. Расчёт параметров
+    scale_x = w_px / h_cfg['real_width_mm']
+    scale_y = h_px / h_cfg['real_height_mm']
+    avg_scale = (scale_x + scale_y) / 2.0
+
+    # Перспективный коэффициент (насколько камера "смотрит сверху")
+    real_aspect = h_cfg['real_height_mm'] / h_cfg['real_width_mm']  # 104/60 ≈ 1.733
+    img_aspect = h_px / w_px
+    perspective_ratio = img_aspect / real_aspect  # <1 = наклон вниз
+
+    # Координата сопла (низ bounding box + примерное смещение)
+    # Если точно не замерял offset, берём 15 мм как безопасную оценку
+    nozzle_offset_mm = 15.0
+    nozzle_y_px = y + h_px + int(nozzle_offset_mm * avg_scale)
+
+    return {
+        'scale_mm_per_px': 1.0 / avg_scale,
+        'perspective_ratio': perspective_ratio,
+        'nozzle_y_px': nozzle_y_px,
+        'head_bbox': (x, y, w_px, h_px)
+    }
