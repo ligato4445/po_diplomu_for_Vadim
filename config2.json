@@ -7,15 +7,20 @@
     "status": "auto_detected"
   },
 
+
   "head_reference": {
-  "real_width_mm": 60.0,
-  "real_height_mm": 104.0,
-  "arch_width_mm": 28.0,
-  "color_mask": {
-    "lower": [180, 180, 180],
-    "upper": [255, 255, 255]
-  },
-  "note": "Замерено вручную 20.05.2026. Используется для auto-scale и perspective correction."
+    "real_width_mm": 60.0,
+    "real_height_mm": 104.0,
+    "arch_width_mm": 28.0,
+    "scale_mm_per_px": 0.1185,
+    "perspective_ratio": 0.40,
+    "nozzle_y_px": 634,
+    "color_mask": {
+      "lower": [180, 180, 180],
+      "upper": [255, 255, 255]
+    }
+  }
+
 }
-}
+
 

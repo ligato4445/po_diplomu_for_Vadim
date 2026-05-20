@@ -265,81 +265,68 @@ def render_expected_side_profile_mask(
     return mask
 
 
-def render_expected_perspective_view(
+def render_accumulated_silhouette(
         layer_segments: Dict[int, List[Tuple[float, float, float, float, float]]],
         target_layer: int,
         canvas_size_px: Tuple[int, int],
-        scale_px_per_mm: float,  # Базовый масштаб (например, 1 / 0.1185 ≈ 8.44)
-        perspective_ratio: float,  # Твой коэффициент 0.40 (cos угла наклона)
-        nozzle_anchor_px: float,  # Координата сопла по Y (634 px)
+        scale_px_per_mm: float,
+        perspective_ratio: float,
+        nozzle_anchor_px: float,
         x_origin_mm: float,
         y_origin_mm: float,
         z_origin_mm: float,
         line_width_mm: float,
 ) -> np.ndarray:
     """
-    Рендерит профиль с учётом перспективы камеры.
-
-    Математика проекции:
-    Камера смотрит сбоку, но с возвышением.
-    - Ось X (ширина) -> Горизонталь изображения (без искажений)
-    - Ось Z (высота) -> Вертикаль изображения (сжимается на perspective_ratio)
-    - Ось Y (глубина) -> Вертикаль изображения (смещает точки вниз, т.к. камера смотрит сверху)
-
-    Формула:
-    img_y = nozzle_y - (Z * scale * ratio + Y * scale * sin_alpha)
-    где sin_alpha ≈ sqrt(1 - ratio^2)
+    Рендерит ЗАПОЛНЕННЫЙ СИЛУЭТ (накопление слоев 0..target).
+    Строит цельный белый объект, а не отдельные линии.
     """
     width_px, height_px = canvas_size_px
     mask = np.zeros((height_px, width_px), dtype=np.uint8)
 
-    thickness = max(1, int(round(line_width_mm * scale_px_per_mm)))
+    # Z-Buffer: хранит координату Y "верха" детали для каждого пикселя X
+    z_buffer = np.full(width_px, nozzle_anchor_px, dtype=float)
+    center_x = width_px / 2.0
 
-    # Вычисляем sin(угла) из cos(угла) = perspective_ratio
-    # Если ratio=0.40, то угол ~66 градусов, sin ~0.92
-    sin_alpha = np.sqrt(max(0.0, 1.0 - perspective_ratio ** 2))
-
-    # Проходим по всем слоям до целевого (чтобы нарисовать "подложку" ниже)
+    # Проходим по всем слоям до целевого (строим стопку)
     for lid, segs in layer_segments.items():
         if lid > target_layer:
             continue
 
         for x1, y1, x2, y2, z in segs:
-            # 1. Считаем координаты относительно нуля (мм)
+            # Смещение относительно начала координат
             dx1 = x1 - x_origin_mm
             dy1 = y1 - y_origin_mm
-            dz1 = z - z_origin_mm
+            dx2 = x2 - x_origin_mm  # ← ДОБАВЛЕНО
+            dy2 = y2 - y_origin_mm  # ← ДОБАВЛЕНО
+            dz = z - z_origin_mm  # Высота от стола
 
-            dx2 = x2 - x_origin_mm
-            dy2 = y2 - y_origin_mm
-            dz2 = z - z_origin_mm  # Z одинаковый для сегмента слоя
+            # Проекция X (зеркалим и центрируем)
+            px1 = int(round(center_x - (dx1 * scale_px_per_mm)))
+            px2 = int(round(center_x - (dx2 * scale_px_per_mm)))
 
-            # 2. Проекция в пиксели (Матрица вида)
+            # Проекция Y (вертикаль экрана)
+            # Z дает высоту, Y дает перспективный сдвиг (параллакс)
+            avg_dy = (dy1 + dy2) / 2.0
+            height_px_val = dz * perspective_ratio * scale_px_per_mm
+            depth_shift_px = avg_dy * (1.0 - perspective_ratio) * scale_px_per_mm
 
-            # X -> просто в экран
-            px1 = int(round(dx1 * scale_px_per_mm))
-            px2 = int(round(dx2 * scale_px_per_mm))
+            # Итоговая координата верха детали в пикселях
+            py_top = nozzle_anchor_px - height_px_val + depth_shift_px
 
-            # Z и Y -> смешиваются в вертикальную координату экрана (V)
-            # Z (высота) идет вверх от сопла (умножаем на -1, т.к. в картинках Y вниз)
-            # Y (глубина) тоже влияет на вертикаль, т.к. камера смотрит сверху
-            # Чем больше Y (дальше от камеры), тем ниже точка на экране
+            # Заполняем буфер высот (рисуем только если точка выше текущего верха)
+            x_start = max(0, min(px1, px2))
+            x_end = min(width_px - 1, max(px1, px2))
 
-            # Компонента высоты
-            vz1 = dz1 * perspective_ratio
-            vy1 = dy1 * sin_alpha
-            py1 = int(round(nozzle_anchor_px - (vz1 + vy1) * scale_px_per_mm))
+            for px in range(x_start, x_end + 1):
+                if py_top < z_buffer[px]:
+                    z_buffer[px] = py_top
 
-            vz2 = dz2 * perspective_ratio
-            vy2 = dy2 * sin_alpha
-            py2 = int(round(nozzle_anchor_px - (vz2 + vy2) * scale_px_per_mm))
-
-            # 3. Отрисовка (с проверкой границ для оптимизации)
-            if 0 <= px1 < width_px or 0 <= px2 < width_px:
-                if 0 <= py1 < height_px or 0 <= py2 < height_px:
-                    cv2.line(mask, (px1, py1), (px2, py2), 255, thickness=thickness, lineType=cv2.LINE_AA)
-                    # Рисуем точки в концах для сплошности
-                    cv2.circle(mask, (px1, py1), thickness // 2 + 1, 255, -1)
-                    cv2.circle(mask, (px2, py2), thickness // 2 + 1, 255, -1)
+    # Финальная отрисовка: вертикальные линии от дна до вычисленного верха
+    for px in range(width_px):
+        bottom_y = int(nozzle_anchor_px)
+        top_y = int(z_buffer[px])
+        if top_y < bottom_y:
+            cv2.line(mask, (px, top_y), (px, bottom_y), 255, 1)
 
     return mask

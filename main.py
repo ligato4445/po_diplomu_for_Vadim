@@ -141,42 +141,83 @@ def monitor_layer(config_path: str, layer_idx: int) -> bool:
 
 
 def render_reference_layer(config_path: str, layer_idx: int, output_path: str | None = None) -> Path:
+    """Рендерит эталонный вид слоя с учётом перспективы камеры (3D проекция)."""
+    import json
+    import cv2
+    from pathlib import Path
+    from src.gcode_ref import parse_all_layers_segments, render_accumulated_silhouette, largest_contour_from_mask
+
+    # 1. Загружаем основной конфиг
     cfg = load_config(config_path)
-    scale_x = float(cfg["geometry"]["scale_px_per_mm_x"])
-    scale_z = float(cfg["geometry"]["scale_px_per_mm_z"])
-    width_px = int(cfg["geometry"]["xz_canvas_size_px"][0])
-    height_px = int(cfg["geometry"]["xz_canvas_size_px"][1])
 
-    all_segments = parse_all_layers_segments(cfg["paths"]["gcode_path"])
+    # 2. Загружаем config2.json с параметрами калибровки по головке
+    calib_cfg = {}
+    calib_path = Path(config_path).parent / "config2.json"
+    if calib_path.exists():
+        with open(calib_path, 'r', encoding='utf-8-sig') as f:
+            calib_cfg = json.load(f)
 
-    line_w = float(cfg["print"]["nozzle_diameter_mm"]) * float(cfg["print"]["line_width_factor"])
-    mask = render_expected_side_profile_mask(
-        layer_segments=all_segments,
+    # 3. Извлекаем параметры перспективы
+    head_calib = calib_cfg.get('head_reference', {})
+
+    # Масштаб: мм в одном пикселе (инвертируем для рендера)
+    scale_mm_per_px = head_calib.get('scale_mm_per_px', 0.1185)
+    scale_px_per_mm = 1.0 / scale_mm_per_px
+
+    # Перспектива: 0.40 = камера смотрит сильно сверху
+    perspective_ratio = head_calib.get('perspective_ratio', 0.40)
+
+    # Позиция сопла (якорь по вертикали в пикселях)
+    nozzle_y = head_calib.get('nozzle_y_px', 634)
+
+    # Параметры принтера и камеры
+    printer = cfg.get('print', {})
+    camera = cfg.get('camera', {})
+
+    nozzle_diameter = printer.get('nozzle_diameter_mm', 0.4)
+    line_width_mm = nozzle_diameter * printer.get('line_width_factor', 1.2)
+
+    # Размер холста = размер кадра камеры (важно для совпадения координат!)
+    canvas_w = camera.get('capture_width', 1161)
+    canvas_h = camera.get('capture_height', 678)
+
+    # 4. Парсим G-code
+    gcode_path = cfg.get('paths', {}).get('gcode_path', 'samples/NIKITA127.gcode')
+    layers = parse_all_layers_segments(gcode_path)
+
+    if layer_idx not in layers:
+        available = sorted(layers.keys())
+        raise RuntimeError(f"Layer {layer_idx} not found. Available: {available}")
+
+    # 5. Рендерим с перспективой (НОВАЯ ФУНКЦИЯ!)
+    expected_mask = render_accumulated_silhouette(
+        layer_segments=layers,
         target_layer=layer_idx,
-        xz_canvas_size_px=(width_px, height_px),
-        scale_px_per_mm_x=scale_x,
-        scale_px_per_mm_z=scale_z,
-        x_origin_mm=float(cfg["geometry"]["x_origin_mm"]),
-        z_origin_mm=float(cfg["geometry"]["z_origin_mm"]),
-        line_width_mm=line_w,
+        canvas_size_px=(1920, 1080),  # Твое разрешение
+        scale_px_per_mm=scale_px_per_mm,
+        perspective_ratio=perspective_ratio,
+        nozzle_anchor_px=nozzle_y,
+        x_origin_mm=110.0,
+        y_origin_mm=105.0,
+        z_origin_mm=0.0,
+        line_width_mm=line_width_mm
     )
 
-    contour = largest_contour_from_mask(mask)
-    if contour is None:
-        raise RuntimeError(f"Expected contour is empty for layer {layer_idx}.")
+    # 6. Визуализация (контур зеленым)
+    contour = largest_contour_from_mask(expected_mask)
+    vis = cv2.cvtColor(expected_mask, cv2.COLOR_GRAY2BGR)
+    if contour is not None:
+        cv2.drawContours(vis, [contour], -1, (0, 255, 0), 2)
 
-    vis = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
-    cv2.drawContours(vis, [contour], -1, (0, 255, 0), 2)
-
+    # 7. Сохранение
     if output_path is None:
-        out = Path("output/expected") / f"layer_{layer_idx:05d}.png"
+        out = Path("output/expected") / f"layer_{layer_idx:05d}_perspective.png"
     else:
         out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), vis)
+
     return out
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Deterministic 3D print layer geometry monitor")
     parser.add_argument("--config", default="config.json")
